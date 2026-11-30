@@ -94,6 +94,86 @@ export function createWallTexture() {
 }
 
 /**
+ * Art Deco tan/gold elongated fan-leaf wallpaper for Secret Room 46 (matching Blue Prince).
+ * Tall, tightly-packed pointed palm/feather arches with upward-curving V-fronds on dark charcoal.
+ */
+export function createArtDecoWallpaperTexture() {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  // Deep warm charcoal-espresso ground
+  ctx.fillStyle = '#1d1915';
+  ctx.fillRect(0, 0, size, size);
+
+  const drawFeatherLeaf = (cx, bottomY, halfW, h) => {
+    ctx.save();
+    // Dark fill inside leaf so overlapping rows layer cleanly like real Art Deco wallpaper
+    ctx.beginPath();
+    ctx.moveTo(cx, bottomY);
+    ctx.bezierCurveTo(cx - halfW * 1.15, bottomY - h * 0.38, cx - halfW * 0.95, bottomY - h * 0.78, cx, bottomY - h);
+    ctx.bezierCurveTo(cx + halfW * 0.95, bottomY - h * 0.78, cx + halfW * 1.15, bottomY - h * 0.38, cx, bottomY);
+    ctx.closePath();
+    ctx.fillStyle = '#231e18';
+    ctx.fill();
+    ctx.strokeStyle = '#a68756';
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+
+    // Central vertical stem
+    ctx.strokeStyle = '#b99964';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx, bottomY - 4);
+    ctx.lineTo(cx, bottomY - h + 6);
+    ctx.stroke();
+
+    // Upward-curving symmetrical feather fronds (signature Art Deco leaf pattern!)
+    ctx.strokeStyle = '#9c7f50';
+    ctx.lineWidth = 2.6;
+    const pairs = 6;
+    for (let i = 1; i <= pairs; i++) {
+      const t = i / (pairs + 1);
+      const sy = bottomY - h * (0.12 + t * 0.68);
+      const spread = halfW * Math.sin(t * Math.PI * 0.88) * 0.92;
+      const tipY = sy - h * 0.16;
+      // Left frond
+      ctx.beginPath();
+      ctx.moveTo(cx, sy);
+      ctx.quadraticCurveTo(cx - spread * 0.55, sy - h * 0.04, cx - spread, tipY);
+      ctx.stroke();
+      // Right frond
+      ctx.beginPath();
+      ctx.moveTo(cx, sy);
+      ctx.quadraticCurveTo(cx + spread * 0.55, sy - h * 0.04, cx + spread, tipY);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+
+  // Dense staggered overlapping rows of tall slender Art Deco leaves
+  const cols = 4;
+  const rows = 3;
+  const cw = size / cols;
+  const ch = size / rows;
+  for (let row = -1; row <= rows + 1; row++) {
+    const offsetX = (Math.abs(row) % 2) * (cw / 2);
+    for (let col = -1; col <= cols + 1; col++) {
+      drawFeatherLeaf(col * cw + offsetX + cw / 2, row * ch + ch * 1.05, cw * 0.48, ch * 1.28);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 16;
+  return tex;
+}
+
+/**
  * Crisp 1024x1024 architectural gallery floor tiles — pure white/off-white with sharp black ink grout.
  */
 export function createFloorTexture() {

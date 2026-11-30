@@ -9,6 +9,7 @@ import {
 } from '../data/museum.js';
 import {
   createToonGradientMap,
+  createArtDecoWallpaperTexture,
   createFloorTexture,
   createBenchTexture,
   loadPixelArtTexture,
@@ -102,6 +103,7 @@ function getWallFrame(room, wall) {
 export function buildMuseumScene(scene, maxAnisotropy = 16) {
   const toonGrad = createToonGradientMap();
   const baseFloorTex = createFloorTexture();
+  const baseDecoTex = createArtDecoWallpaperTexture();
   const benchTex = createBenchTexture();
 
   // Stark 2D-Cafe pure white + bold black ink materials
@@ -135,12 +137,18 @@ export function buildMuseumScene(scene, maxAnisotropy = 16) {
   });
 
   // Output registries
-  const colliders = [];     // { floor, minX, maxX, minZ, maxZ }
-  const interactables = []; // Clickable paintings, benches, placards, wall play buttons
-  const walkables = [];     // Click-to-walk floor & stair surfaces
+  const colliders = [];     // { floor, minX, maxX, minZ, maxZ, disabled? }
+  const interactables = []; // Clickable paintings, benches, placards, wall play buttons, hatches, levers, garden doors
+  const walkables = [];     // Click-to-walk floor, stair, and garden surfaces
+  const occluders = [];     // Solid walls & buildings that block floor/interactable clicks through them
   const artworkViews = {};  // artworkId -> { pos, lookAt, floor, roomId, bench }
   const artworkMeshes = {}; // artworkId -> { canvasMesh, stillTex, baseScaleY, artW, artH, playBtnMesh }
   const benches = [];
+  const animatedMechanisms = []; // Animated hatches, levers, garden doors, and Room 46 sliding wall
+  const levers = {};             // leverId -> { pulled, open, hatchOpen, ... }
+  let secretDoorPanel = null;
+  let secretDoorCollider = null;
+  let gardenDoors = null;
 
   // Bright stark lighting for clean 2D-Cafe white + hard cel contrast
   const ambient = new THREE.AmbientLight(0xffffff, 0.88);
@@ -176,8 +184,20 @@ export function buildMuseumScene(scene, maxAnisotropy = 16) {
     return mesh;
   }
 
-  // Clean pure stark white gallery walls (all ink trim is crisp 3D geometry — never blurry!)
-  function makeWallMat() {
+  // Clean pure stark white gallery walls (in Room 46, Art Deco wallpaper ONLY on the interior face — white outside!)
+  function makeWallMat(room, wName, segLen = 4, segH = 5.4) {
+    if (room && room.artDeco) {
+      const t = baseDecoTex.clone();
+      t.needsUpdate = true;
+      t.repeat.set(Math.max(1, segLen / 1.9), Math.max(1, segH / 1.9));
+      const decoMat = new THREE.MeshBasicMaterial({ map: t });
+      // BoxGeometry material indices: 0:+X, 1:-X, 2:+Y, 3:-Y, 4:+Z, 5:-Z
+      // Inward face of each wall: N->+Z(4), S->-Z(5), W->+X(0), E->-X(1)
+      const innerIdx = wName === 'N' ? 4 : wName === 'S' ? 5 : wName === 'W' ? 0 : 1;
+      const mats = [plainWhiteMat, plainWhiteMat, plainWhiteMat, plainWhiteMat, plainWhiteMat, plainWhiteMat];
+      mats[innerIdx] = decoMat;
+      return mats;
+    }
     return plainWhiteMat;
   }
 
@@ -197,7 +217,9 @@ export function buildMuseumScene(scene, maxAnisotropy = 16) {
     const roomFloorTex = baseFloorTex.clone();
     roomFloorTex.needsUpdate = true;
     roomFloorTex.repeat.set(rw / 2.2, rd / 2.2);
-    const floorMat = new THREE.MeshBasicMaterial({ map: roomFloorTex });
+    const floorMat = room.artDeco
+      ? new THREE.MeshBasicMaterial({ color: 0xcab89c, map: roomFloorTex })
+      : new THREE.MeshBasicMaterial({ map: roomFloorTex });
     const floorSlab = new THREE.Mesh(
       new THREE.BoxGeometry(rw, 0.24, rd),
       floorMat
@@ -338,12 +360,13 @@ export function buildMuseumScene(scene, maxAnisotropy = 16) {
           .addScaledVector(wf.normal, wallCenterShift);
         const bw = isNS ? segLen : INSET;
         const bd = isNS ? INSET : segLen;
-        const mat = makeWallMat();
+        const mat = makeWallMat(room, wName, segLen, segH);
         // Suppress fake internal seam hairlines on split wall segments (real corners have 3D black ink trim!)
-        addBox(bw, segH, bd, p.x, floorY + yBottom + segH / 2, p.z, mat, {
+        const wallMesh = addBox(bw, segH, bd, p.x, floorY + yBottom + segH / 2, p.z, mat, {
           edges: false,
           collideFloor: collide ? room.floor : undefined
         });
+        occluders.push(wallMesh);
         // Crisp 3D vector black baseboard along floor-touching wall segments (flush to wall)
         if (yBottom <= 0.02) {
           const basePos = wf.origin.clone()
@@ -369,31 +392,123 @@ export function buildMuseumScene(scene, maxAnisotropy = 16) {
           .addScaledVector(wf.normal, wallCenterShift);
 
         if (op.kind === 'door') {
-          // Perfectly flush mitered black ink doorframe (all 3 pieces aligned on wallCenterShift!)
-          const frameThick = 0.10;
-          const depthD = INSET + 0.06;
-          const postL = wf.origin.clone()
-            .addScaledVector(wf.tangent, op.start + frameThick / 2)
-            .addScaledVector(wf.normal, wallCenterShift);
-          const postR = wf.origin.clone()
-            .addScaledVector(wf.tangent, op.end - frameThick / 2)
-            .addScaledVector(wf.normal, wallCenterShift);
-          addBox(isNS ? frameThick : depthD, opH, isNS ? depthD : frameThick, postL.x, floorY + opH / 2, postL.z, inkMat, { edges: false });
-          addBox(isNS ? frameThick : depthD, opH, isNS ? depthD : frameThick, postR.x, floorY + opH / 2, postR.z, inkMat, { edges: false });
-          addBox(isNS ? opW : depthD, frameThick, isNS ? depthD : opW, opCenter.x, floorY + op.top - frameThick / 2, opCenter.z, inkMat, { edges: false });
-
-          if (op.data.label) {
-            const signTex = createDoorSignTexture(op.data.label);
-            const signMesh = new THREE.Mesh(
-              new THREE.PlaneGeometry(1.65, 0.31),
-              new THREE.MeshBasicMaterial({ map: signTex })
+          // Secret doorway stays flush/invisible from Room II until unlocked; still framed inside Room 46
+          if (op.data.secretDoor && room.id === 'museum-vibes') {
+            // Flush white sliding wall panel sealing Room 46 until both Blue Prince levers are pulled!
+            const panelMesh = new THREE.Mesh(
+              new THREE.BoxGeometry(INSET, opH, opW),
+              plainWhiteMat
             );
-            const signPos = wf.origin.clone()
-              .addScaledVector(wf.tangent, opMid)
-              .addScaledVector(wf.normal, 0.04);
-            signMesh.position.set(signPos.x, floorY + op.top + 0.38, signPos.z);
-            signMesh.rotation.y = wf.rotY;
-            scene.add(signMesh);
+            panelMesh.position.set(opCenter.x, floorY + opH / 2, opCenter.z);
+            scene.add(panelMesh);
+            occluders.push(panelMesh);
+            // Matching baseboard attached to the sliding panel so the wall looks 100% continuous!
+            const panelBase = new THREE.Mesh(
+              new THREE.BoxGeometry(0.03, 0.08, opW),
+              inkMat
+            );
+            panelBase.position.set(-INSET / 2 - 0.015, -opH / 2 + 0.04, 0);
+            panelMesh.add(panelBase);
+
+            const secCol = {
+              floor: room.floor,
+              minX: opCenter.x - INSET / 2 - 0.05,
+              maxX: opCenter.x + INSET / 2 + 0.05,
+              minZ: opCenter.z - opW / 2,
+              maxZ: opCenter.z + opW / 2,
+              disabled: false
+            };
+            colliders.push(secCol);
+            secretDoorPanel = { mesh: panelMesh, closedY: floorY + opH / 2, openY: floorY + opH * 1.55, targetOpen: false };
+            secretDoorCollider = secCol;
+            animatedMechanisms.push((dt) => {
+              const targetY = secretDoorPanel.targetOpen ? secretDoorPanel.openY : secretDoorPanel.closedY;
+              panelMesh.position.y = THREE.MathUtils.lerp(panelMesh.position.y, targetY, Math.min(1, dt * 2.4));
+            });
+          } else {
+            // Perfectly flush mitered black ink doorframe (all 3 pieces aligned on wallCenterShift!)
+            const frameThick = 0.10;
+            const depthD = INSET + 0.06;
+            const postL = wf.origin.clone()
+              .addScaledVector(wf.tangent, op.start + frameThick / 2)
+              .addScaledVector(wf.normal, wallCenterShift);
+            const postR = wf.origin.clone()
+              .addScaledVector(wf.tangent, op.end - frameThick / 2)
+              .addScaledVector(wf.normal, wallCenterShift);
+            addBox(isNS ? frameThick : depthD, opH, isNS ? depthD : frameThick, postL.x, floorY + opH / 2, postL.z, inkMat, { edges: false });
+            addBox(isNS ? frameThick : depthD, opH, isNS ? depthD : frameThick, postR.x, floorY + opH / 2, postR.z, inkMat, { edges: false });
+            addBox(isNS ? opW : depthD, frameThick, isNS ? depthD : opW, opCenter.x, floorY + op.top - frameThick / 2, opCenter.z, inkMat, { edges: false });
+
+            // Clickable glass double doors to the Botanical Garden!
+            if (op.data.gardenDoors) {
+              const leafW = (opW - frameThick * 2) / 2;
+              const leafH = opH - frameThick;
+              const brassMat = new THREE.MeshBasicMaterial({ color: 0xc29a48 });
+              const doorCol = {
+                floor: room.floor,
+                minX: opCenter.x - opW / 2,
+                maxX: opCenter.x + opW / 2,
+                minZ: opCenter.z - 0.18,
+                maxZ: opCenter.z + 0.18,
+                disabled: false
+              };
+              colliders.push(doorCol);
+
+              const makeLeaf = (side) => {
+                const pivot = new THREE.Group();
+                const hingeX = opCenter.x + side * (opW / 2 - frameThick);
+                pivot.position.set(hingeX, floorY, opCenter.z);
+
+                const offsetX = -side * (leafW / 2);
+                const pane = new THREE.Mesh(new THREE.BoxGeometry(leafW - 0.04, leafH - 0.04, 0.05), glassMat);
+                pane.position.set(offsetX, leafH / 2, 0);
+                pivot.add(pane);
+
+                // Crisp ink door leaf perimeter bars
+                const bTop = new THREE.Mesh(new THREE.BoxGeometry(leafW, 0.07, 0.07), inkMat);
+                bTop.position.set(offsetX, leafH - 0.035, 0);
+                const bBot = new THREE.Mesh(new THREE.BoxGeometry(leafW, 0.09, 0.07), inkMat);
+                bBot.position.set(offsetX, 0.045, 0);
+                const bOut = new THREE.Mesh(new THREE.BoxGeometry(0.07, leafH, 0.07), inkMat);
+                bOut.position.set(-side * 0.035, leafH / 2, 0);
+                const bIn = new THREE.Mesh(new THREE.BoxGeometry(0.07, leafH, 0.07), inkMat);
+                bIn.position.set(-side * (leafW - 0.035), leafH / 2, 0);
+                const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.28, 0.14), brassMat);
+                handle.position.set(-side * (leafW - 0.16), 1.15, 0);
+                pivot.add(bTop, bBot, bOut, bIn, handle);
+
+                const doorData = { type: 'garden-door', floor: room.floor };
+                pane.userData = doorData;
+                handle.userData = doorData;
+                bIn.userData = doorData;
+                interactables.push(pane, handle, bIn);
+                scene.add(pivot);
+                return pivot;
+              };
+
+              const leftPivot = makeLeaf(-1);
+              const rightPivot = makeLeaf(1);
+              gardenDoors = { open: false, leftPivot, rightPivot, collider: doorCol };
+              animatedMechanisms.push((dt) => {
+                const targetAngle = gardenDoors.open ? 1.65 : 0;
+                leftPivot.rotation.y = THREE.MathUtils.lerp(leftPivot.rotation.y, -targetAngle, Math.min(1, dt * 5));
+                rightPivot.rotation.y = THREE.MathUtils.lerp(rightPivot.rotation.y, targetAngle, Math.min(1, dt * 5));
+              });
+            }
+
+            if (op.data.label) {
+              const signTex = createDoorSignTexture(op.data.label);
+              const signMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(1.65, 0.31),
+                new THREE.MeshBasicMaterial({ map: signTex })
+              );
+              const signPos = wf.origin.clone()
+                .addScaledVector(wf.tangent, opMid)
+                .addScaledVector(wf.normal, 0.04);
+              signMesh.position.set(signPos.x, floorY + op.top + 0.38, signPos.z);
+              signMesh.rotation.y = wf.rotY;
+              scene.add(signMesh);
+            }
           }
         } else if (op.kind === 'window') {
           const glass = new THREE.Mesh(new THREE.PlaneGeometry(opW, opH), glassMat);
@@ -814,19 +929,250 @@ export function buildMuseumScene(scene, maxAnisotropy = 16) {
   }
 
   // =========================================================================
-  // COLORFUL CEL-SHADED BOTANICAL COURTYARD & DAY/DUSK SKY
+  // BLUE PRINCE INDUSTRIAL ART-DECO LEVERS (2-Lever Puzzle for Room 46!)
   // =========================================================================
-  const exterior = buildBotanicalExterior(scene, toonGrad, sun, ambient, sunPoolMat);
+  const ironMat = new THREE.MeshToonMaterial({ color: 0x2a2e36, gradientMap: toonGrad });
+  const darkIronMat = new THREE.MeshBasicMaterial({ color: 0x16181d });
+
+  function buildBluePrinceLever({ id, x, y, z, rotY, floor, hasHatch = false }) {
+    const root = new THREE.Group();
+    root.position.set(x, y, z);
+    root.rotation.y = rotY;
+
+    // Group ALL lever parts together so nothing leaks outside a closed hatch!
+    const leverGroup = new THREE.Group();
+    if (hasHatch) {
+      // Recede slightly inside the column cavity when concealed behind a hatch
+      leverGroup.position.z = -0.09;
+    }
+    root.add(leverGroup);
+
+    // 1. Full vertical D-shaped semi-cylindrical housing (both upper AND lower halves!)
+    // thetaStart = -Math.PI/2, thetaLength = Math.PI -> z' >= 0, y' spans [-r, +r] after rotateZ(PI/2)
+    const housingGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.22, 20, 1, false, -Math.PI / 2, Math.PI);
+    housingGeo.rotateZ(Math.PI / 2);
+    const housing = new THREE.Mesh(housingGeo, ironMat);
+    addInkEdges(housing, 24, INK_COLOR);
+    leverGroup.add(housing);
+
+    // Side beveled track flanges (full semicircle!)
+    for (const sx of [-0.11, 0.11]) {
+      const flangeGeo = new THREE.CylinderGeometry(0.255, 0.255, 0.025, 20, 1, false, -Math.PI / 2, Math.PI);
+      flangeGeo.rotateZ(Math.PI / 2);
+      const flange = new THREE.Mesh(flangeGeo, darkIronMat);
+      flange.position.x = sx;
+      leverGroup.add(flange);
+    }
+
+    // Center recessed dark track slot
+    const slot = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.44, 0.06), darkIronMat);
+    slot.position.set(0, 0, 0.22);
+    leverGroup.add(slot);
+
+    // 2. Pivoting heavy iron lever arm (~0.55m exposed reach!) + ribbed grip + top release squeeze-latch!
+    const armPivot = new THREE.Group();
+    armPivot.position.set(0, 0, 0.06);
+    armPivot.rotation.x = -0.68; // Up position initially
+
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.036, 0.68, 10), ironMat);
+    shaft.rotation.x = Math.PI / 2;
+    shaft.position.set(0, 0, 0.39);
+    addInkEdges(shaft, 25, INK_COLOR);
+    armPivot.add(shaft);
+
+    // Ribbed grip rings near the handle end
+    for (let r = 0; r < 6; r++) {
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.025, 10), darkIronMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(0, 0, 0.54 + r * 0.034);
+      armPivot.add(ring);
+    }
+
+    // Secondary thin squeeze-latch rod along top of lever
+    const latchRod = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.022, 0.50), darkIronMat);
+    latchRod.position.set(0, 0.062, 0.45);
+    armPivot.add(latchRod);
+    const latchTip = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.11, 0.024), darkIronMat);
+    latchTip.position.set(0, 0.11, 0.65);
+    latchTip.rotation.x = -0.35;
+    armPivot.add(latchTip);
+
+    leverGroup.add(armPivot);
+
+    // Invisible generous hit-box for easy clicking
+    const hitBox = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.85, 0.85),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    hitBox.position.set(0, 0, 0.38);
+    hitBox.userData = { type: 'lever', leverId: id, floor };
+    leverGroup.add(hitBox);
+
+    const state = {
+      id,
+      floor,
+      pulled: false,
+      hatchOpen: !hasHatch,
+      armPivot,
+      hitBox,
+      hatchMesh: null,
+      leverGroup
+    };
+
+    if (hasHatch) {
+      // Paper-thin, completely flush hidden panel with only a whisper-faint hairline seam!
+      const hatch = new THREE.Mesh(
+        new THREE.BoxGeometry(0.48, 0.64, 0.006),
+        plainWhiteMat
+      );
+      hatch.position.set(0, 0, 0.004);
+      addInkEdges(hatch, 20, 0xbdbcb6);
+
+      hatch.userData = { type: 'hatch', leverId: id, floor };
+      root.add(hatch);
+      interactables.push(hatch);
+      state.hatchMesh = hatch;
+      // 100% hidden inside column until hatch slides open!
+      leverGroup.visible = false;
+    } else {
+      interactables.push(hitBox);
+    }
+
+    levers[id] = state;
+    scene.add(root);
+
+    animatedMechanisms.push((dt) => {
+      const targetRot = state.pulled ? 0.68 : -0.68;
+      armPivot.rotation.x = THREE.MathUtils.lerp(armPivot.rotation.x, targetRot, Math.min(1, dt * 8));
+      if (state.hatchMesh) {
+        const targetY = state.hatchOpen ? 0.72 : 0;
+        state.hatchMesh.position.y = THREE.MathUtils.lerp(state.hatchMesh.position.y, targetY, Math.min(1, dt * 6));
+      }
+    });
+  }
+
+  // Lever 1: Hidden behind a flush hatch on the North (window-facing!) side of the NE Nighthawks column!
+  buildBluePrinceLever({
+    id: 'lever-column',
+    x: 13.6,
+    y: FLOOR_HEIGHT + 1.55,
+    z: -15.2 - 0.33,
+    rotY: Math.PI, // Faces North directly toward the Nighthawks window wall!
+    floor: 1,
+    hasHatch: true
+  });
+
+  // Lever 2: Walk through the North garden pavilion archway and turn right — hidden on its North (back) wall!
+  buildBluePrinceLever({
+    id: 'lever-garden',
+    x: 20.5,
+    y: 1.55,
+    z: -42.02,
+    rotY: Math.PI, // Faces North on the secluded back side of the pavilion (invisible from the museum!)
+    floor: 0,
+    hasHatch: false
+  });
+
+  // =========================================================================
+  // BLUE PRINCE GOLD COINS (IYKYK hint — "Pretty useless without a shop room.")
+  // =========================================================================
+  const goldMat = new THREE.MeshToonMaterial({ color: 0xe8c448, gradientMap: toonGrad });
+  const goldRimMat = new THREE.MeshBasicMaterial({ color: 0xb89228 });
+
+  function buildCoinCluster(id, x, y, z, floor) {
+    const cluster = new THREE.Group();
+    cluster.position.set(x, y, z);
+
+    // 4 slightly overlapping gold coins (matching the Blue Prince coin scatter!)
+    const offsets = [
+      [-0.08, 0.008, 0.02],
+      [0.01, 0.014, -0.05],
+      [0.09, 0.008, 0.01],
+      [0.00, 0.022, 0.04]
+    ];
+    for (const [ox, oy, oz] of offsets) {
+      const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.014, 18), goldMat);
+      coin.position.set(ox, oy, oz);
+      addInkEdges(coin, 25, INK_COLOR);
+      const rim = new THREE.Mesh(new THREE.RingGeometry(0.036, 0.044, 18), goldRimMat);
+      rim.rotation.x = -Math.PI / 2;
+      rim.position.y = 0.008;
+      coin.add(rim);
+      cluster.add(coin);
+    }
+
+    const hit = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.14, 0.26),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    hit.position.y = 0.04;
+    hit.userData = { type: 'coins', coinId: id, floor, group: cluster };
+    cluster.add(hit);
+    interactables.push(hit);
+    scene.add(cluster);
+  }
+
+  // Coin cluster 1: Resting on the bench in Room III (The Circular Things!)
+  buildCoinCluster('coins-circular', -9.5, 0.535, -10.82, 0);
+  // Coin cluster 2: Resting on the North end of the Nighthawks bench (subtle Blue Prince tell!)
+  buildCoinCluster('coins-nighthawks', 16.4, FLOOR_HEIGHT + 0.535, -12.55, 1);
+
+  // =========================================================================
+  // COLORFUL CEL-SHADED BOTANICAL COURTYARD & DAY/DUSK SKY (WALKABLE!)
+  // =========================================================================
+  const exterior = buildBotanicalExterior(scene, toonGrad, sun, ambient, sunPoolMat, walkables, colliders, occluders);
+
+  function toggleGardenDoors() {
+    if (!gardenDoors) return false;
+    gardenDoors.open = !gardenDoors.open;
+    gardenDoors.collider.disabled = gardenDoors.open;
+    return gardenDoors.open;
+  }
+
+  function openHatch(leverId) {
+    const lv = levers[leverId];
+    if (!lv || lv.hatchOpen) return false;
+    lv.hatchOpen = true;
+    if (lv.leverGroup) {
+      lv.leverGroup.visible = true;
+    }
+    if (!interactables.includes(lv.hitBox)) {
+      interactables.push(lv.hitBox);
+    }
+    return true;
+  }
+
+  function pullLever(leverId) {
+    const lv = levers[leverId];
+    if (!lv || !lv.hatchOpen || lv.pulled) return { changed: false, pulledCount: 0, unlocked: false };
+    lv.pulled = true;
+    const all = Object.values(levers);
+    const pulledCount = all.filter(l => l.pulled).length;
+    const unlocked = pulledCount === all.length;
+    if (unlocked && secretDoorPanel && secretDoorCollider) {
+      secretDoorPanel.targetOpen = true;
+      secretDoorCollider.disabled = true;
+    }
+    return { changed: true, pulledCount, total: all.length, unlocked };
+  }
 
   return {
     colliders,
     interactables,
     walkables,
+    occluders,
     artworkViews,
     artworkMeshes,
     benches,
+    levers,
+    toggleGardenDoors,
+    openHatch,
+    pullLever,
     setTimeOfDay: exterior.setTimeOfDay,
-    updateExterior: exterior.update
+    updateExterior: (dt) => {
+      exterior.update(dt);
+      for (const fn of animatedMechanisms) fn(dt);
+    }
   };
 }
 
@@ -847,7 +1193,7 @@ function createSkyTexture(topColor, midColor, horizonColor) {
   return tex;
 }
 
-function buildBotanicalExterior(scene, toonGrad, sunLight, ambientLight, sunPoolMat) {
+function buildBotanicalExterior(scene, toonGrad, sunLight, ambientLight, sunPoolMat, walkables, colliders, occluders) {
   // 1. Sky Dome (Day vs Dusk gradient)
   const daySkyTex = createSkyTexture('#3b86d6', '#8cc6f2', '#e9f4fb');
   const duskSkyTex = createSkyTexture('#1a224a', '#594270', '#eb8d65');
@@ -856,29 +1202,44 @@ function buildBotanicalExterior(scene, toonGrad, sunLight, ambientLight, sunPool
   const skyDome = new THREE.Mesh(new THREE.SphereGeometry(125, 24, 16), skyMat);
   scene.add(skyDome);
 
-  // 2. Lush Cel-Shaded Lawn
+  // 2. Lush Cel-Shaded Lawn (walkable outside the museum!)
   const grassMat = new THREE.MeshToonMaterial({ color: 0x6ba854, gradientMap: toonGrad });
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), grassMat);
   ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.28;
+  ground.position.y = -0.26;
+  ground.userData = { type: 'floor', floor: 0, roomId: 'garden' };
   scene.add(ground);
+  walkables.push(ground);
 
-  // 3. Warm Sandstone / Terracotta Garden Paths
+  // Soft outer perimeter fence colliders so players stay inside the lush garden grounds
+  colliders.push(
+    { floor: 0, minX: -34, maxX: -33, minZ: -50, maxZ: 32 },
+    { floor: 0, minX: 37, maxX: 38, minZ: -50, maxZ: 32 },
+    { floor: 0, minX: -34, maxX: 38, minZ: -50, maxZ: -49 },
+    { floor: 0, minX: -34, maxX: 38, minZ: 31, maxZ: 32 }
+  );
+
+  // 3. Warm Sandstone / Terracotta Garden Paths (walkable!)
   const pathMat = new THREE.MeshToonMaterial({ color: 0xe6cfa8, gradientMap: toonGrad });
   const paths = [
+    [0, 12.1, 3.2, 3.6],     // Entry walkway directly from Atrium Garden Doors!
     [6, -22, 46, 3.2],
     [6, 13.8, 42, 3.2],
-    [27, -4, 3.2, 38],
-    [-20, -4, 3.2, 34]
+    [27, -6, 3.2, 44],
+    [-20, -4, 3.2, 34],
+    [16, -36.5, 3.2, 17],    // Path leading straight through the North pavilion archway!
+    [16, -44.2, 15, 3.2]     // Secluded back terrace behind the North pavilion!
   ];
   for (const [px, pz, pw, pd] of paths) {
     const p = new THREE.Mesh(new THREE.BoxGeometry(pw, 0.08, pd), pathMat);
-    p.position.set(px, -0.24, pz);
+    p.position.set(px, -0.22, pz);
+    p.userData = { type: 'floor', floor: 0, roomId: 'garden' };
     addThickOutline(p, 0.04);
     scene.add(p);
+    walkables.push(p);
   }
 
-  // 4. Cel-Shaded Reflecting Ponds (visible from Nighthawks & Cat Room windows!)
+  // 4. Cel-Shaded Reflecting Ponds (visible from Nighthawks & Cat Room windows, with colliders!)
   const waterMat = new THREE.MeshBasicMaterial({ color: 0x4ca9bf });
   const stoneMat = new THREE.MeshToonMaterial({ color: 0xf4f2ec, gradientMap: toonGrad });
   const ponds = [
@@ -891,6 +1252,14 @@ function buildBotanicalExterior(scene, toonGrad, sunLight, ambientLight, sunPool
     basin.position.set(pond.x, -0.1, pond.z);
     addThickOutline(basin, 0.04);
     scene.add(basin);
+
+    colliders.push({
+      floor: 0,
+      minX: pond.x - (pond.w + 0.7) / 2,
+      maxX: pond.x + (pond.w + 0.7) / 2,
+      minZ: pond.z - (pond.d + 0.7) / 2,
+      maxZ: pond.z + (pond.d + 0.7) / 2
+    });
 
     const water = new THREE.Mesh(new THREE.PlaneGeometry(pond.w, pond.d), waterMat);
     water.rotation.x = -Math.PI / 2;
@@ -979,18 +1348,31 @@ function buildBotanicalExterior(scene, toonGrad, sunLight, ambientLight, sunPool
     scene.add(g);
   }
 
-  // Trees framed nicely outside EVERY window (all strictly outside building footprints!)
+  // Trees framed nicely outside EVERY window — strictly clear of all paths, ponds, pavilions & rooms!
   const trees = [
-    // Outside Nighthawks North windows (z < -18)
-    [8, -28, 1.35, 'broadleaf'], [15, -32, 1.45, 'blossom'], [23, -27, 1.35, 'cypress'], [29, -22, 1.25, 'broadleaf'],
-    // Outside Nighthawks South windows & Courtyard (x > 13, z > -4)
-    [26, 2, 1.3, 'blossom'], [29, -10, 1.4, 'cypress'], [17, 10, 1.25, 'broadleaf'], [24, 12, 1.3, 'cypress'],
-    // Outside Cat Room & Atrium South windows (z > 8)
-    [1, 14, 1.25, 'cypress'], [-6, 15, 1.3, 'blossom'], [14, 19, 1.35, 'broadleaf'], [6, 21, 1.25, 'broadleaf'],
-    // Outside West windows (Rooms I, III, V, VI — x < -14)
-    [-19, 3, 1.25, 'blossom'], [-22, -4, 1.4, 'broadleaf'], [-19, -12, 1.3, 'cypress'], [-23, -19, 1.4, 'broadleaf'],
-    // North-West / Museum Vibes horizon
-    [-11, -22, 1.3, 'cypress'], [-2, -23, 1.35, 'blossom'], [3, -27, 1.25, 'broadleaf']
+    // North courtyard (z < -25, clear of North pond [8..22, -29.5..-23.5] & pavilion path [14.4..17.6])
+    [4.5, -28.5, 1.35, 'broadleaf'],
+    [10.5, -33.5, 1.4, 'blossom'],
+    [22.5, -33.5, 1.35, 'cypress'],
+    [32.5, -26.0, 1.3, 'broadleaf'],
+    [-3.0, -27.5, 1.35, 'blossom'],
+    [-12.5, -27.5, 1.3, 'cypress'],
+    // East courtyard (x > 31, clear of East path [25.4..28.6])
+    [32.5, -14.0, 1.4, 'cypress'],
+    [32.5, -2.0, 1.3, 'blossom'],
+    [32.5, 10.5, 1.35, 'broadleaf'],
+    // Inner SE lawn (clear of Cat Room [5..13, 2..10], pond [15.5..22.5, 0..7], paths)
+    [19.0, 9.8, 1.15, 'cypress'],
+    // South garden (z > 18.5, clear of South path [12.2..15.4] & South pond [5.5..14.5, 14.2..18.8])
+    [-6.5, 19.5, 1.3, 'blossom'],
+    [1.5, 20.5, 1.25, 'cypress'],
+    [18.5, 20.0, 1.35, 'broadleaf'],
+    [8.5, 23.5, 1.25, 'broadleaf'],
+    // West garden (x < -24.5, clear of West path [-21.6..-18.4])
+    [-25.5, 5.5, 1.25, 'blossom'],
+    [-26.5, -4.0, 1.4, 'broadleaf'],
+    [-25.5, -13.5, 1.3, 'cypress'],
+    [-26.0, -22.5, 1.4, 'broadleaf']
   ];
   for (const [tx, tz, sc, style] of trees) {
     addTree(tx, tz, sc, style);
@@ -1025,10 +1407,40 @@ function buildBotanicalExterior(scene, toonGrad, sunLight, ambientLight, sunPool
   }
 
   // 7. Distant Warm Terracotta Garden Wall / Pavilion Silhouettes
+  // North Pavilion has an open walk-through central archway leading to the hidden garden lever!
   const pavilionMat = new THREE.MeshToonMaterial({ color: 0xf4ead8, gradientMap: toonGrad });
   const roofMat = new THREE.MeshToonMaterial({ color: 0xc96446, gradientMap: toonGrad });
+
+  // Open walk-through North Pavilion (x = 16, z = -40, 4m wide central archway!)
+  const archPiers = [
+    { x: 9.5, z: -40, w: 9, h: 6, d: 4 },   // West wing (x: 5..14)
+    { x: 22.5, z: -40, w: 9, h: 6, d: 4 }   // East wing (x: 18..27) — Lever 2 sits on its inner face at x=18!
+  ];
+  for (const pier of archPiers) {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(pier.w, pier.h, pier.d), pavilionMat);
+    body.position.set(pier.x, pier.h / 2 - 0.28, pier.z);
+    addThickOutline(body, 0.08);
+    scene.add(body);
+    occluders.push(body);
+    colliders.push({
+      floor: 0,
+      minX: pier.x - pier.w / 2,
+      maxX: pier.x + pier.w / 2,
+      minZ: pier.z - pier.d / 2,
+      maxZ: pier.z + pier.d / 2
+    });
+  }
+  // Arch lintel & terracotta roof spanning across both piers
+  const archLintel = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.0, 4), pavilionMat);
+  archLintel.position.set(16, 4.72, -40);
+  addThickOutline(archLintel, 0.08);
+  scene.add(archLintel);
+  const northRoof = new THREE.Mesh(new THREE.BoxGeometry(22.8, 0.9, 4.8), roofMat);
+  northRoof.position.set(16, 6.15, -40);
+  addThickOutline(northRoof, 0.08);
+  scene.add(northRoof);
+
   const pavilions = [
-    { x: 16, z: -40, w: 22, h: 6, d: 4 },
     { x: -34, z: -6, w: 4, h: 6.5, d: 24 },
     { x: 38, z: -8, w: 4, h: 7, d: 24 },
     { x: 4, z: 32, w: 24, h: 6, d: 4 }
@@ -1038,6 +1450,14 @@ function buildBotanicalExterior(scene, toonGrad, sunLight, ambientLight, sunPool
     body.position.set(pv.x, pv.h / 2 - 0.28, pv.z);
     addThickOutline(body, 0.08);
     scene.add(body);
+    occluders.push(body);
+    colliders.push({
+      floor: 0,
+      minX: pv.x - pv.w / 2,
+      maxX: pv.x + pv.w / 2,
+      minZ: pv.z - pv.d / 2,
+      maxZ: pv.z + pv.d / 2
+    });
 
     const roof = new THREE.Mesh(new THREE.BoxGeometry(pv.w + 0.8, 0.9, pv.d + 0.8), roofMat);
     roof.position.set(pv.x, pv.h + 0.15, pv.z);

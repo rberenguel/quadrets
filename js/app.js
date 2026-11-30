@@ -49,7 +49,85 @@ scene.add(cameraRig);
 await document.fonts.ready;
 
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
-const { colliders, interactables, walkables, artworkViews, artworkMeshes, setTimeOfDay, updateExterior } = buildMuseumScene(scene, maxAniso);
+const {
+  colliders,
+  interactables,
+  walkables,
+  occluders,
+  artworkViews,
+  artworkMeshes,
+  toggleGardenDoors,
+  openHatch,
+  pullLever,
+  setTimeOfDay,
+  updateExterior
+} = buildMuseumScene(scene, maxAniso);
+
+let room46Unlocked = false;
+const elSecretToast = document.getElementById('secret-toast');
+let toastTimer = null;
+
+function showSecretToast(msg, duration = 4200) {
+  elSecretToast.textContent = msg;
+  elSecretToast.classList.remove('hidden');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    elSecretToast.classList.add('hidden');
+  }, duration);
+}
+
+// Synthesized Web Audio mechanical clunk / stone rumble (zero external audio files!)
+let audioCtx = null;
+function playMechanismSound(kind = 'lever') {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    if (kind === 'rumble') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(72, now);
+      osc.frequency.exponentialRampToValueAtTime(34, now + 1.1);
+      gain.gain.setValueAtTime(0.22, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 1.25);
+    } else if (kind === 'coin') {
+      // Crisp bright metallic coin clink!
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1480, now);
+      osc.frequency.setValueAtTime(1980, now + 0.055);
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.30);
+    } else if (kind === 'hatch') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(320, now);
+      osc.frequency.exponentialRampToValueAtTime(140, now + 0.14);
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.18);
+    } else {
+      // Heavy iron lever clunk
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(160, now);
+      osc.frequency.exponentialRampToValueAtTime(48, now + 0.22);
+      gain.gain.setValueAtTime(0.16, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.26);
+    }
+  } catch {
+    // Ignore if browser blocks audio
+  }
+}
 
 // Crisp 2D-Cafe click-to-walk floor reticle (Matterport / Street View style)
 const reticleGroup = new THREE.Group();
@@ -388,6 +466,11 @@ function openArtworkModal(artworkId) {
 
   const hasTimelapse = Boolean(art.timelapse);
 
+  const isSecret = Boolean(art.secret);
+  const eyebrowText = isSecret
+    ? 'ROOM 46 · SALON DES REFUSÉS'
+    : `NO. ${String(art.order).padStart(2, '0')} OF ${ORDERED_ARTWORKS.length}`;
+
   elModalContent.innerHTML = `
     <div class="inspect-layout">
       <div class="inspect-media-col">
@@ -402,7 +485,7 @@ function openArtworkModal(artworkId) {
         </div>
       </div>
       <div class="inspect-meta">
-        <div class="inspect-eyebrow">NO. ${String(art.order).padStart(2, '0')} OF ${ORDERED_ARTWORKS.length}</div>
+        <div class="inspect-eyebrow">${eyebrowText}</div>
         <h2>${art.title}</h2>
         ${art.subtitle ? `<div class="inspect-subtitle">${art.subtitle}</div>` : ''}
         <div class="inspect-rule"></div>
@@ -410,10 +493,12 @@ function openArtworkModal(artworkId) {
           ${metaRows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}
         </dl>
         ${art.notes ? `<p class="inspect-notes">${art.notes}</p>` : ''}
-        <div class="inspect-actions">
-          <button class="btn-outline" id="modal-prev">← Previous</button>
-          <button class="btn-outline" id="modal-next">Next →</button>
-        </div>
+        ${!isSecret ? `
+          <div class="inspect-actions">
+            <button class="btn-outline" id="modal-prev">← Previous</button>
+            <button class="btn-outline" id="modal-next">Next →</button>
+          </div>
+        ` : ''}
       </div>
     </div>
   `;
@@ -549,16 +634,18 @@ function renderFloorplan() {
 
   const toCanvas = (x, z) => [ox + (x - minX) * scale, oz + (z - minZ) * scale];
 
-  const floorRooms = ROOMS.filter(r => r.floor === mapDisplayFloor);
+  const floorRooms = ROOMS.filter(r => r.floor === mapDisplayFloor && (!r.secret || room46Unlocked));
   for (const r of floorRooms) {
     const [x1, y1] = toCanvas(r.bounds.xMin, r.bounds.zMin);
     const [x2, y2] = toCanvas(r.bounds.xMax, r.bounds.zMax);
     const isCurrent = r.id === currentRoomId;
 
-    ctx.fillStyle = isCurrent ? '#181818' : '#ffffff';
+    ctx.fillStyle = isCurrent
+      ? '#181818'
+      : (r.secret ? '#e9d8b8' : '#ffffff');
     ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
 
-    ctx.strokeStyle = '#181818';
+    ctx.strokeStyle = r.secret ? '#8a6936' : '#181818';
     ctx.lineWidth = 2;
     ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
 
@@ -652,6 +739,7 @@ elMapCanvas.addEventListener('click', (e) => {
 
   const clickedRoom = ROOMS.find(r =>
     r.floor === mapDisplayFloor &&
+    (!r.secret || room46Unlocked) &&
     wx >= r.bounds.xMin && wx <= r.bounds.xMax &&
     wz >= r.bounds.zMin && wz <= r.bounds.zMax
   );
@@ -772,9 +860,16 @@ function raycastAt(clientX, clientY, targets = interactables, maxDist = 14, same
   pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
   pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointerNDC, camera);
+
+  // Measure distance to the nearest solid wall/building occluder along this ray
+  const wallHits = raycaster.intersectObjects(occluders, false);
+  const wallDist = wallHits.length > 0 ? wallHits[0].distance : Infinity;
+
   const hits = raycaster.intersectObjects(targets, false);
   for (const h of hits) {
     if (h.distance >= maxDist) break;
+    // Block clicks/hovers through solid walls (small epsilon so mounted plaques/levers on a wall still register)
+    if (h.distance > wallDist + 0.08) return null;
     if (sameFloorOnly && h.object.userData.floor !== undefined && h.object.userData.floor !== player.floor) {
       continue;
     }
@@ -799,6 +894,14 @@ function updateHover(clientX, clientY) {
     canvas.style.cursor = 'pointer';
     if (ud.type === 'bench') {
       elHoverHint.textContent = 'Click to sit on bench';
+    } else if (ud.type === 'garden-door') {
+      elHoverHint.textContent = 'Click to open / close Garden doors';
+    } else if (ud.type === 'hatch') {
+      elHoverHint.textContent = 'Inspect loose panel';
+    } else if (ud.type === 'coins') {
+      elHoverHint.textContent = 'Pick up coins';
+    } else if (ud.type === 'lever') {
+      elHoverHint.textContent = 'Pull lever';
     } else if (ud.type === 'wall-video') {
       const playing = activeWallVideo && activeWallVideo.artworkId === ud.artworkId;
       elHoverHint.textContent = playing ? 'Stop making-of on wall' : 'Play making-of on wall';
@@ -847,6 +950,34 @@ function handleSceneClick(clientX, clientY) {
       const lookTarget = targetView ? targetView.lookAt : ud.lookAt;
       startGlide(ud.sitPos, lookTarget, 0.65);
       syncWallVideoHUD();
+    } else if (ud.type === 'garden-door') {
+      toggleGardenDoors();
+      playMechanismSound('hatch');
+    } else if (ud.type === 'hatch') {
+      if (openHatch(ud.leverId)) {
+        playMechanismSound('hatch');
+        showSecretToast('A concealed panel slides open…', 2600);
+      }
+    } else if (ud.type === 'coins') {
+      if (ud.group && ud.group.visible) {
+        ud.group.visible = false;
+        const idx = interactables.indexOf(hit.object);
+        if (idx >= 0) interactables.splice(idx, 1);
+        playMechanismSound('coin');
+        showSecretToast('Pretty useless without a shop room.', 3800);
+      }
+    } else if (ud.type === 'lever') {
+      const res = pullLever(ud.leverId);
+      if (res.changed) {
+        playMechanismSound('lever');
+        if (res.unlocked) {
+          room46Unlocked = true;
+          setTimeout(() => playMechanismSound('rumble'), 220);
+          showSecretToast('A heavy wall rumbles…', 5000);
+        } else {
+          showSecretToast(`A distant mechanism clicks inside the museum… (${res.pulledCount} / ${res.total})`, 4000);
+        }
+      }
     } else if (ud.type === 'wall-video') {
       toggleWallVideo(ud.artworkId);
     } else if (ud.type === 'artwork') {
@@ -919,7 +1050,7 @@ document.querySelectorAll('.dpad-btn').forEach(btn => {
 function resolveCollisions(pos, floor) {
   const radius = 0.36;
   for (const c of colliders) {
-    if (c.floor !== floor) continue;
+    if (c.disabled || c.floor !== floor) continue;
     const closestX = THREE.MathUtils.clamp(pos.x, c.minX, c.maxX);
     const closestZ = THREE.MathUtils.clamp(pos.z, c.minZ, c.maxZ);
     const dx = pos.x - closestX;
@@ -952,9 +1083,16 @@ function updateRoomBadge(forceRoomId = null) {
   if (!found) {
     found = ROOMS.find(r =>
       r.floor === player.floor &&
+      (!r.secret || room46Unlocked) &&
       player.pos.x >= r.bounds.xMin && player.pos.x <= r.bounds.xMax &&
       player.pos.z >= r.bounds.zMin && player.pos.z <= r.bounds.zMax
     );
+  }
+  if (!found && player.floor === 0) {
+    currentRoomId = 'garden';
+    elFloorTag.textContent = 'GROUNDS';
+    elRoomBadge.textContent = 'Botanical Garden';
+    return;
   }
   if (found && found.id !== currentRoomId) {
     currentRoomId = found.id;

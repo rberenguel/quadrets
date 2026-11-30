@@ -136,6 +136,25 @@ html, body {
   z-index: 12;
 }
 
+.secret-toast {
+  position: fixed;
+  top: 82px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #26211b;
+  color: #f3dfb8;
+  border: 2px solid #b08d57;
+  box-shadow: 4px 4px 0 #141414;
+  padding: 10px 18px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  z-index: 25;
+  text-align: center;
+  max-width: calc(100vw - 40px);
+}
+
 /* Chronological Tour Bar */
 .tour-bar {
   position: fixed;

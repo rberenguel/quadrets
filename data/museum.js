@@ -51,11 +51,12 @@ export const ROOMS = [
     doors: [
       { wall: 'W', offset: -2.25, width: 2.6, height: 3.4, to: 'first-steps', label: 'I · First Steps' },
       { wall: 'N', offset: -1.5, width: 2.6, height: 3.4, to: 'museum-vibes', label: 'II · Museum Vibes' },
-      { wall: 'E', offset: 6.55, width: 2.2, height: 3.2, to: 'cat-room', label: 'IV · The Cat Room' }
+      { wall: 'E', offset: 6.55, width: 2.2, height: 3.2, to: 'cat-room', label: 'IV · The Cat Room' },
+      { wall: 'S', offset: 0.0, width: 2.4, height: 3.4, to: 'garden', label: 'Garden', gardenDoors: true }
     ],
     windows: [
-      { wall: 'S', offset: -2.6, width: 2.4, height: 2.8, sill: 1.0 },
-      { wall: 'S', offset: 2.6, width: 2.4, height: 2.8, sill: 1.0 }
+      { wall: 'S', offset: -3.1, width: 2.1, height: 2.8, sill: 1.0 },
+      { wall: 'S', offset: 3.1, width: 2.1, height: 2.8, sill: 1.0 }
     ],
     artworks: [],
     benches: []
@@ -105,7 +106,8 @@ export const ROOMS = [
     },
     doors: [
       { wall: 'S', offset: -1.5, width: 2.6, height: 3.4, to: 'atrium' },
-      { wall: 'W', offset: 0.5, width: 2.4, height: 3.2, to: 'circular-things', label: 'III · Circular Things' }
+      { wall: 'W', offset: 0.5, width: 2.4, height: 3.2, to: 'circular-things', label: 'III · Circular Things' },
+      { wall: 'E', offset: 0.0, width: 2.4, height: 3.4, to: 'room-46', secretDoor: true }
     ],
     windows: [
       { wall: 'N', offset: -3.3, width: 1.8, height: 2.8, sill: 1.0 }
@@ -113,8 +115,8 @@ export const ROOMS = [
     artworks: [
       { artworkId: 'ink-02', wall: 'W', offset: -2.7 },
       { artworkId: 'ink-29', wall: 'N', offset: 0.4 },
-      { artworkId: 'ink-18', wall: 'E', offset: -2.0 },
-      { artworkId: 'ink-16', wall: 'E', offset: 2.4 }
+      { artworkId: 'ink-18', wall: 'E', offset: -2.9 },
+      { artworkId: 'ink-16', wall: 'E', offset: 2.9 }
     ],
     benches: []
   },
@@ -174,6 +176,47 @@ export const ROOMS = [
     benches: [
       { x: 9.2, z: 6.0, facing: 'E', targetArtworkId: 'ink-11' }
     ]
+  },
+
+  {
+    id: 'room-46',
+    number: '46',
+    name: 'Salon des Refusés',
+    floor: 0,
+    secret: true,
+    artDeco: true, // Warm tan/gold & charcoal Art Deco fan-leaf wallpaper!
+    bounds: { xMin: 5, xMax: 21, zMin: -16, zMax: -6 },
+    ceilingHeight: DEFAULT_CEILING,
+    placard: {
+      wall: 'W',
+      offset: 3.1,
+      title: 'Room 46 — Salon des Refusés',
+      body: 'You found both levers. Welcome to the hidden vault beneath Nighthawks: the secret storage room holding the fourteen Inktober 2026 pieces that didn\'t make the upstairs cut.'
+    },
+    doors: [
+      { wall: 'W', offset: 0.0, width: 2.4, height: 3.4, to: 'museum-vibes', secretDoor: true }
+    ],
+    windows: [],
+    artworks: [
+      // North wall (16m wide: x from 5 to 21, offsets -7.5..+7.5) — 5 pieces
+      { artworkId: 'vault-04', wall: 'N', offset: -5.8 },
+      { artworkId: 'vault-06', wall: 'N', offset: -2.9 },
+      { artworkId: 'vault-07', wall: 'N', offset: 0.0 },
+      { artworkId: 'vault-08', wall: 'N', offset: 2.9 },
+      { artworkId: 'vault-10', wall: 'N', offset: 5.8 },
+      // East wall (10m wide: z from -16 to -6, offsets -4.5..+4.5) — 4 pieces
+      { artworkId: 'vault-12', wall: 'E', offset: -3.4 },
+      { artworkId: 'vault-19', wall: 'E', offset: -1.1 },
+      { artworkId: 'vault-20', wall: 'E', offset: 1.2 },
+      { artworkId: 'vault-21', wall: 'E', offset: 3.5 },
+      // South wall (16m wide: offsets -7.5..+7.5) — 5 pieces
+      { artworkId: 'vault-22', wall: 'S', offset: 5.8 },
+      { artworkId: 'vault-24', wall: 'S', offset: 2.9 },
+      { artworkId: 'vault-25', wall: 'S', offset: 0.0 },
+      { artworkId: 'vault-26', wall: 'S', offset: -2.9 },
+      { artworkId: 'vault-30', wall: 'S', offset: -5.8 }
+    ],
+    benches: []
   },
 
   // =========================================================================

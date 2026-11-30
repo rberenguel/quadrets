@@ -293,4 +293,25 @@ export const ARTWORKS = [
   }
 ];
 
-export const ARTWORK_MAP = Object.fromEntries(ARTWORKS.map(a => [a.id, a]));
+/**
+ * Secret Vault (Room 46 — Salon des Refusés):
+ * The 14 Inktober 2026 pieces cut from the main museum. Excluded from the main chronological tour.
+ */
+export const VAULT_ARTWORKS = [
+  { id: 'vault-04', order: 0, secret: true, file: 'art/vault/4.png', title: 'Cactus', subtitle: 'Desert Sunset', date: 'October 4, 2026', dimensions: '100 × 75 px', colors: 17, timeSpent: '', medium: 'Pixaki on iPad Mini', displayWidth: 1.5, frameStyle: 'gallery', notes: 'From the Salon des Refusés. Day 4 of Inktober.' },
+  { id: 'vault-06', order: 0, secret: true, file: 'art/vault/6.png', title: 'Ogre', subtitle: 'Grace', date: 'October 6, 2026', dimensions: '100 × 100 px', colors: 20, timeSpent: '', medium: 'Pixaki on iPad Mini', displayWidth: 1.4, frameStyle: 'gallery', notes: 'From the Salon des Refusés. Day 6 of Inktober.' },
+  { id: 'vault-07', order: 0, secret: true, file: 'art/vault/7.png', title: 'Panic', subtitle: 'White Orchid', date: 'October 7, 2026', dimensions: '48 × 64 px', colors: 21, timeSpent: '', medium: 'Pixaki on iPad Mini', displayWidth: 1.15, frameStyle: 'gallery', notes: 'From the Salon des Refusés. Day 7 of Inktober.' },
+  { id: 'vault-08', order: 0, secret: true, file: 'art/vault/8.png', title: 'Stinky', subtitle: 'Oscar the Grouch', date: 'October 8, 2026', dimensions: '100 × 75 px', colors: 14, timeSpent: '', medium: 'Pixaki on iPad Mini', displayWidth: 1.5, frameStyle: 'gallery', notes: 'From the Salon des Refusés. Day 8 of Inktober.' },
+  { id: 'vault-10', order: 0, secret: true, file: 'art/vault/10.png', title: 'Mystical', subtitle: 'He-Man', date: 'October 10, 2026', dimensions: '75 × 100 px', colors: 61, timeSpent: '', medium: 'Pixquare on iPad Mini', displayWidth: 1.25, frameStyle: 'gallery', notes: 'From the Salon des Refusés. Day 10 of Inktober.' },
+  { id: 'vault-12', order: 0, secret: true, file: 'art/vault/12.png', title: 'Toss', subtitle: 'Wishing Well', date: 'October 12, 2026', dimensions: '75 × 75 px', colors: 18, timeSpent: '', medium: 'Pixquare on iPad Mini', displayWidth: 1.35, frameStyle: 'gallery', notes: 'From the Salon des Refusés. Day 12 of Inktober.' },
+  { id: 'vault-19', order: 0, secret: true, file: 'art/vault/19.png', title: 'Confused', subtitle: 'You Guys Are Getting Paid?', date: 'October 19, 2026', dimensions: '64 × 64 px', colors: 543, timeSpent: '', medium: 'Pixquare on iPad Mini', displayWidth: 1.35, frameStyle: 'gallery', notes: 'From the Salon des Refusés. Day 19 of Inktober.' },
+  { id: 'vault-20', order: 0, secret: true, file: 'art/vault/20.png', title: 'Flex', subtitle: 'Homer & Springy', date: 'October 20, 2026', dimensions: '100 × 75 px', colors: 15, timeSpent: '', medium: 'Pixquare on iPad Mini', displayWidth: 1.5, frameStyle: 'gallery', notes: 'From the Salon des Refusés. Day 20 of Inktober.' },
+  { id: 'vault-21', order: 0, secret: true, file: 'art/vault/21.png', title: 'Hero', subtitle: 'Zapp Brannigan', date: 'October 21, 2026', dimensions: '64 × 64 px', colors: 13, timeSpent: '', medium: 'Pixquare on iPad Mini', displayWidth: 1.35, frameStyle: 'gallery', notes: 'From the Salon des Refusés. Day 21 of Inktober.' },
+  { id: 'vault-22', order: 0, secret: true, file: 'art/vault/22.png', title: 'Beacon', subtitle: 'Plate of Bacon', date: 'October 22, 2026', dimensions: '64 × 64 px', colors: 1237, timeSpent: '', medium: 'Pixquare on iPad Mini', displayWidth: 1.35, frameStyle: 'gallery', notes: 'From the Salon des Refusés. Day 22 of Inktober.' },
+  { id: 'vault-24', order: 0, secret: true, file: 'art/vault/24.png', title: 'Bake', subtitle: 'Croissant', date: 'October 24, 2026', dimensions: '100 × 75 px', colors: 1043, timeSpent: '', medium: 'Pixquare on iPad Mini', displayWidth: 1.5, frameStyle: 'gallery', notes: 'From the Salon des Refusés. Day 24 of Inktober.' },
+  { id: 'vault-25', order: 0, secret: true, file: 'art/vault/25.png', title: 'Fracture', subtitle: 'Shattered Glass', date: 'October 25, 2026', dimensions: '64 × 64 px', colors: 14, timeSpent: '', medium: 'Pixquare on iPad Mini', displayWidth: 1.35, frameStyle: 'gallery', notes: 'From the Salon des Refusés. Day 25 of Inktober.' },
+  { id: 'vault-26', order: 0, secret: true, file: 'art/vault/26.png', title: 'Zip', subtitle: 'Metal Zipper', date: 'October 26, 2026', dimensions: '100 × 75 px', colors: 57, timeSpent: '', medium: 'Pixquare on iPad Mini', displayWidth: 1.5, frameStyle: 'gallery', notes: 'From the Salon des Refusés. Day 26 of Inktober.' },
+  { id: 'vault-30', order: 0, secret: true, file: 'art/vault/30.png', title: 'Cookie', subtitle: 'Cookie Monster', date: 'October 30, 2026', dimensions: '100 × 75 px', colors: 341, timeSpent: '', medium: 'Pixquare on iPad Mini', displayWidth: 1.5, frameStyle: 'gallery', notes: 'From the Salon des Refusés. Day 30 of Inktober.' }
+];
+
+export const ARTWORK_MAP = Object.fromEntries([...ARTWORKS, ...VAULT_ARTWORKS].map(a => [a.id, a]));
