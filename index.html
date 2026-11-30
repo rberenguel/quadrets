@@ -28,27 +28,20 @@
       <span id="room-badge" class="room-badge">Grand Atrium</span>
     </div>
     <div class="hud-actions">
-      <button id="btn-wall-video" class="hud-btn hidden">▶ Watch on Wall</button>
       <button id="btn-stand" class="hud-btn hidden">Stand Up</button>
+      <button id="btn-fps" class="hud-btn desktop-only" title="Switch between FPS Look and Drag Look (F)">Drag Look</button>
       <button id="btn-sky" class="hud-btn" title="Toggle Day / Dusk">☀ Day</button>
       <button id="btn-map" class="hud-btn" title="Floorplan (M)">Map</button>
       <button id="btn-help" class="hud-btn" title="Guide & Controls">?</button>
     </div>
   </header>
 
+  <!-- Center Crosshair (shown in FPS Pointer-Lock mode) -->
+  <div id="fps-crosshair" class="fps-crosshair hidden" aria-hidden="true"></div>
+
   <!-- Subtle Hover Hint & Secret Toast -->
   <div id="hover-hint" class="hover-hint hidden"></div>
   <div id="secret-toast" class="secret-toast hidden" role="status" aria-live="polite"></div>
-
-  <!-- Mobile / Touch D-Pad (shown on touch devices) -->
-  <div class="touch-dpad" aria-label="Movement controls">
-    <button class="dpad-btn dpad-up" data-dir="up" aria-label="Forward">▲</button>
-    <div class="dpad-mid">
-      <button class="dpad-btn" data-dir="left" aria-label="Left">◀</button>
-      <button class="dpad-btn" data-dir="down" aria-label="Backward">▼</button>
-      <button class="dpad-btn" data-dir="right" aria-label="Right">▶</button>
-    </div>
-  </div>
 
   <!-- Bottom Chronological Tour Bar -->
   <nav class="tour-bar" aria-label="Chronological tour">

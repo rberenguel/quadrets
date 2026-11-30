@@ -74,6 +74,9 @@ function showSecretToast(msg, duration = 4200) {
   toastTimer = setTimeout(() => {
     elSecretToast.classList.add('hidden');
   }, duration);
+  if (renderer.xr.isPresenting) {
+    showVRToast(msg, duration);
+  }
 }
 
 // Synthesized Web Audio mechanical clunk / stone rumble (zero external audio files!)
@@ -172,10 +175,13 @@ let currentRoomId = 'atrium';
 
 // Input state
 const keys = new Set();
-const touchMove = { forward: 0, strafe: 0 };
+const isTouchDevice = window.matchMedia('(pointer: coarse)').matches;
+let lookMode = isTouchDevice ? 'drag' : 'fps'; // Desktop defaults to FPS click-to-look; touch uses drag
 let isDragging = false;
 let dragMoved = 0;
 let lastPointer = { x: 0, y: 0 };
+let isPointerLocked = false;
+let resumeFpsAfterModal = false;
 
 const raycaster = new THREE.Raycaster();
 const pointerNDC = new THREE.Vector2();
@@ -186,18 +192,17 @@ const pointerNDC = new THREE.Vector2();
 const elRoomBadge = document.getElementById('room-badge');
 const elFloorTag = document.getElementById('floor-tag');
 const elHoverHint = document.getElementById('hover-hint');
-const elWallVideoBtn = document.getElementById('btn-wall-video');
 const elStandBtn = document.getElementById('btn-stand');
 const elTransitionVeil = document.getElementById('transition-veil');
 let transitionTimer = null;
 
-// Active 3D wall video state (plays THREE.VideoTexture directly inside the framed painting!)
-let activeWallVideo = null; // { artworkId, videoEl, videoTex }
-let hudVideoTargetId = null;
+// Active 3D wall video state (plays THREE.VideoTexture once inside the framed painting, lingers 2.2s, then restores still art!)
+let activeWallVideo = null; // { artworkId, videoEl, videoTex, endTimer }
 
 function stopWallVideo() {
   if (!activeWallVideo) return;
-  const { artworkId, videoEl, videoTex } = activeWallVideo;
+  const { artworkId, videoEl, videoTex, endTimer } = activeWallVideo;
+  if (endTimer) clearTimeout(endTimer);
   const rec = artworkMeshes[artworkId];
   if (rec) {
     rec.canvasMesh.material.map = rec.stillTex;
@@ -209,7 +214,6 @@ function stopWallVideo() {
   videoEl.load();
   videoTex.dispose();
   activeWallVideo = null;
-  syncWallVideoHUD();
 }
 
 function toggleWallVideo(artworkId) {
@@ -225,7 +229,7 @@ function toggleWallVideo(artworkId) {
 
   const videoEl = document.createElement('video');
   videoEl.src = art.timelapse;
-  videoEl.loop = true;
+  videoEl.loop = false;
   videoEl.muted = true;
   videoEl.playsInline = true;
   videoEl.crossOrigin = 'anonymous';
@@ -251,50 +255,72 @@ function toggleWallVideo(artworkId) {
     }
   });
 
+  videoEl.addEventListener('ended', () => {
+    if (!activeWallVideo || activeWallVideo.artworkId !== artworkId) return;
+    // Linger on the completed last frame for 2.2 seconds, then restore the crisp still drawing
+    activeWallVideo.endTimer = setTimeout(() => {
+      if (activeWallVideo && activeWallVideo.artworkId === artworkId) {
+        stopWallVideo();
+      }
+    }, 2200);
+  });
+
   rec.canvasMesh.material.map = videoTex;
   rec.canvasMesh.material.needsUpdate = true;
   videoEl.play().catch(() => {});
 
-  activeWallVideo = { artworkId, videoEl, videoTex };
-  hudVideoTargetId = artworkId;
-  syncWallVideoHUD();
+  activeWallVideo = { artworkId, videoEl, videoTex, endTimer: null };
 }
-
-function syncWallVideoHUD() {
-  if (activeWallVideo) {
-    elWallVideoBtn.textContent = '■ Stop Wall Video';
-    elWallVideoBtn.classList.remove('hidden');
-    return;
-  }
-  const targetId = player.sitting && player.sittingBench
-    ? player.sittingBench.targetArtworkId
-    : (currentTourIndex >= 0 ? ORDERED_ARTWORKS[currentTourIndex]?.id : null);
-  const art = targetId ? ARTWORK_MAP[targetId] : null;
-  if (art && art.timelapse) {
-    hudVideoTargetId = targetId;
-    elWallVideoBtn.textContent = '▶ Watch on Wall';
-    elWallVideoBtn.classList.remove('hidden');
-  } else {
-    hudVideoTargetId = null;
-    elWallVideoBtn.classList.add('hidden');
-  }
-}
-
-elWallVideoBtn.addEventListener('click', () => {
-  if (activeWallVideo) {
-    stopWallVideo();
-  } else if (hudVideoTargetId) {
-    toggleWallVideo(hudVideoTargetId);
-  }
-});
 
 const elTourPrev = document.getElementById('tour-prev');
 const elTourNext = document.getElementById('tour-next');
 const elTourLabel = document.getElementById('tour-label');
 const elTourCounter = document.getElementById('tour-counter');
 
+const elFpsBtn = document.getElementById('btn-fps');
+const elFpsCrosshair = document.getElementById('fps-crosshair');
 const elSkyBtn = document.getElementById('btn-sky');
 const elMapBtn = document.getElementById('btn-map');
+
+function enterPointerLock() {
+  if (canvas.requestPointerLock) {
+    canvas.requestPointerLock();
+  }
+}
+
+function exitPointerLock() {
+  if (document.pointerLockElement && document.exitPointerLock) {
+    document.exitPointerLock();
+  }
+}
+
+function syncLookModeBtn() {
+  elFpsBtn.textContent = lookMode === 'fps' ? 'Drag Look' : 'FPS Look';
+}
+
+function setLookMode(mode) {
+  lookMode = mode;
+  syncLookModeBtn();
+  if (mode === 'drag') {
+    resumeFpsAfterModal = false;
+    exitPointerLock();
+  } else {
+    enterPointerLock();
+  }
+}
+
+elFpsBtn.addEventListener('click', () => {
+  setLookMode(lookMode === 'fps' ? 'drag' : 'fps');
+});
+
+document.addEventListener('pointerlockchange', () => {
+  isPointerLocked = document.pointerLockElement === canvas;
+  elFpsCrosshair.classList.toggle('hidden', !isPointerLocked);
+  if (!isPointerLocked) {
+    isDragging = false;
+  }
+});
+syncLookModeBtn();
 let skyMode = 'day';
 elSkyBtn.addEventListener('click', () => {
   skyMode = skyMode === 'day' ? 'dusk' : 'day';
@@ -422,7 +448,6 @@ function goToTourIndex(index) {
 
   transitionTo(view.pos, view.lookAt, () => {
     updateRoomBadge(view.roomId);
-    syncWallVideoHUD();
   });
   updateTourHUD();
 }
@@ -503,6 +528,10 @@ function openArtworkModal(artworkId) {
     </div>
   `;
 
+  if (isPointerLocked) {
+    resumeFpsAfterModal = true;
+    exitPointerLock();
+  }
   elHoverHint.classList.add('hidden');
   elModal.classList.remove('hidden');
 
@@ -542,6 +571,10 @@ function openPlacardModal(title, body, roomNumber) {
       <p class="placard-body">${body}</p>
     </div>
   `;
+  if (isPointerLocked) {
+    resumeFpsAfterModal = true;
+    exitPointerLock();
+  }
   elHoverHint.classList.add('hidden');
   elModal.classList.remove('hidden');
 
@@ -555,29 +588,37 @@ function openHelpModal() {
       <div class="inspect-rule"></div>
       <p class="placard-body">${MUSEUM_INTRO.body}</p>
       <div class="help-grid">
-        <div><strong>Walk (Mouse)</strong><span>Click any floor or stairs · Scroll wheel</span></div>
-        <div><strong>Look around</strong><span>Click &amp; drag anywhere</span></div>
-        <div><strong>Interact</strong><span>Click paintings, placards, or benches</span></div>
-        <div><strong>Walk (Keyboard)</strong><span>W A S D or Arrow keys (optional)</span></div>
+        <div><strong>Look around (Desktop)</strong><span>Click canvas for FPS look · Esc for cursor</span></div>
+        <div><strong>Drag Look / Mobile</strong><span>Click <strong>Drag Look</strong> (or F) for click-and-drag</span></div>
+        <div><strong>Walk</strong><span>Click floor or stairs · W A S D · Scroll wheel</span></div>
+        <div><strong>Interact</strong><span>Click paintings, placards, benches, or doors</span></div>
         <div><strong>Chronological tour</strong><span>Bottom bar or [ / ] keys</span></div>
         <div><strong>Floorplan map</strong><span>Press M or click Map</span></div>
       </div>
     </div>
   `;
+  if (isPointerLocked) {
+    resumeFpsAfterModal = true;
+    exitPointerLock();
+  }
   elHoverHint.classList.add('hidden');
   elModal.classList.remove('hidden');
 
 }
 
-function closeModal() {
+function closeModal(fromClick = false) {
   const vid = elModalContent.querySelector('video');
   if (vid) vid.pause();
   elModal.classList.add('hidden');
+  if (resumeFpsAfterModal) {
+    resumeFpsAfterModal = false;
+    if (fromClick) enterPointerLock();
+  }
 }
 
-elModalClose.addEventListener('click', closeModal);
+elModalClose.addEventListener('click', () => closeModal(true));
 elModal.addEventListener('click', (e) => {
-  if (e.target === elModal) closeModal();
+  if (e.target === elModal) closeModal(true);
 });
 elHelpBtn.addEventListener('click', openHelpModal);
 
@@ -802,7 +843,12 @@ window.addEventListener('keydown', (e) => {
   if (!elModal.classList.contains('hidden')) return;
 
   const k = e.key.toLowerCase();
+  if (k === 'f') {
+    setLookMode(lookMode === 'fps' ? 'drag' : 'fps');
+    return;
+  }
   if (k === 'm') {
+    exitPointerLock();
     toggleMap();
     return;
   }
@@ -822,6 +868,16 @@ window.addEventListener('keyup', (e) => {
 });
 
 canvas.addEventListener('pointerdown', (e) => {
+  if (lookMode === 'fps') {
+    if (!isPointerLocked) {
+      // Default desktop behavior: clicking the canvas enters FPS look immediately!
+      enterPointerLock();
+      return;
+    }
+    // In FPS mode, clicking interacts with whatever is under the center crosshair!
+    handleSceneClick(window.innerWidth / 2, window.innerHeight / 2);
+    return;
+  }
   isDragging = true;
   dragMoved = 0;
   lastPointer.x = e.clientX;
@@ -830,6 +886,21 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 canvas.addEventListener('pointermove', (e) => {
+  if (isPointerLocked) {
+    glide = null;
+    const sensitivity = 0.0022;
+    player.yaw -= e.movementX * sensitivity;
+    player.pitch = THREE.MathUtils.clamp(player.pitch - e.movementY * sensitivity, -1.15, 1.15);
+    updateHover(window.innerWidth / 2, window.innerHeight / 2);
+    return;
+  }
+  if (lookMode === 'fps') {
+    canvas.style.cursor = 'pointer';
+    elHoverHint.textContent = 'Click to look around (Esc for cursor)';
+    elHoverHint.classList.remove('hidden');
+    reticleGroup.visible = false;
+    return;
+  }
   if (isDragging) {
     const dx = e.clientX - lastPointer.x;
     const dy = e.clientY - lastPointer.y;
@@ -849,6 +920,7 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 canvas.addEventListener('pointerup', (e) => {
+  if (isPointerLocked) return;
   if (isDragging && dragMoved < 7) {
     handleSceneClick(e.clientX, e.clientY);
   }
@@ -949,7 +1021,6 @@ function handleSceneClick(clientX, clientY) {
       const targetView = artworkViews[ud.targetArtworkId];
       const lookTarget = targetView ? targetView.lookAt : ud.lookAt;
       startGlide(ud.sitPos, lookTarget, 0.65);
-      syncWallVideoHUD();
     } else if (ud.type === 'garden-door') {
       toggleGardenDoors();
       playMechanismSound('hatch');
@@ -1029,20 +1100,7 @@ canvas.addEventListener('wheel', (e) => {
   wheelVelocity = THREE.MathUtils.clamp(wheelVelocity + delta, -2.5, 2.5);
 }, { passive: false });
 
-// Mobile touch D-pad bindings
-document.querySelectorAll('.dpad-btn').forEach(btn => {
-  const dir = btn.dataset.dir;
-  const setDir = (val) => {
-    if (dir === 'up') touchMove.forward = val;
-    if (dir === 'down') touchMove.forward = -val;
-    if (dir === 'left') touchMove.strafe = -val;
-    if (dir === 'right') touchMove.strafe = val;
-  };
-  btn.addEventListener('pointerdown', (e) => { e.preventDefault(); setDir(1); });
-  btn.addEventListener('pointerup', () => setDir(0));
-  btn.addEventListener('pointercancel', () => setDir(0));
-  btn.addEventListener('pointerleave', () => setDir(0));
-});
+// (Touch D-pad removed — tap floor to walk & drag to look works natively on touch devices)
 
 // ============================================================================
 // COLLISION & STAIRCASE PHYSICS
@@ -1105,53 +1163,247 @@ function updateRoomBadge(forceRoomId = null) {
 }
 
 // ============================================================================
-// WEBXR / META QUEST 2 CONTROLLERS (Point-and-Teleport, Benches, Thumbsticks)
+// WEBXR / META QUEST 2 CONTROLLERS (Full Interaction, 3D Info Card & Smooth Turn)
 // ============================================================================
 const xrTempMatrix = new THREE.Matrix4();
 const xrRaycaster = new THREE.Raycaster();
+
+// 3D Floating VR Info Card (for reading painting notes & room placards inside VR!)
+const vrCardCanvas = document.createElement('canvas');
+vrCardCanvas.width = 1024;
+vrCardCanvas.height = 680;
+const vrCardTex = new THREE.CanvasTexture(vrCardCanvas);
+vrCardTex.colorSpace = THREE.SRGBColorSpace;
+const vrInfoCard = new THREE.Mesh(
+  new THREE.PlaneGeometry(1.32, 0.88),
+  new THREE.MeshBasicMaterial({ map: vrCardTex, side: THREE.DoubleSide })
+);
+vrInfoCard.visible = false;
+vrInfoCard.userData = { type: 'vr-card' };
+scene.add(vrInfoCard);
+
+// 3D Floating VR Toast Banner (attached softly to camera so Quest users see secret messages!)
+const vrToastCanvas = document.createElement('canvas');
+vrToastCanvas.width = 1024;
+vrToastCanvas.height = 140;
+const vrToastTex = new THREE.CanvasTexture(vrToastCanvas);
+vrToastTex.colorSpace = THREE.SRGBColorSpace;
+const vrToastMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(1.1, 0.15),
+  new THREE.MeshBasicMaterial({ map: vrToastTex, transparent: true, depthTest: false })
+);
+vrToastMesh.renderOrder = 999;
+vrToastMesh.position.set(0, -0.34, -1.55);
+vrToastMesh.visible = false;
+camera.add(vrToastMesh);
+let vrToastTimer = null;
+
+function showVRToast(msg, duration = 4200) {
+  const ctx = vrToastCanvas.getContext('2d');
+  ctx.clearRect(0, 0, 1024, 140);
+  ctx.fillStyle = '#26211b';
+  ctx.fillRect(8, 8, 1008, 124);
+  ctx.strokeStyle = '#b08d57';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(8, 8, 1008, 124);
+  ctx.fillStyle = '#f3dfb8';
+  ctx.font = '700 34px "Inter", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(msg, 512, 72);
+  vrToastTex.needsUpdate = true;
+  vrToastMesh.visible = true;
+  if (vrToastTimer) clearTimeout(vrToastTimer);
+  vrToastTimer = setTimeout(() => { vrToastMesh.visible = false; }, duration);
+}
+
+function showVRInfoCard(eyebrow, title, subtitle, metaLines, bodyText) {
+  const ctx = vrCardCanvas.getContext('2d');
+  const W = vrCardCanvas.width;
+  const H = vrCardCanvas.height;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#141414';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(14, 14, W - 28, H - 28);
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#666666';
+  ctx.font = '700 24px "Inter", sans-serif';
+  ctx.fillText(eyebrow.toUpperCase(), 56, 78);
+
+  ctx.fillStyle = '#111111';
+  ctx.font = '700 48px "Inter", sans-serif';
+  ctx.fillText(title, 56, 138);
+
+  let y = 164;
+  if (subtitle) {
+    ctx.fillStyle = '#555555';
+    ctx.font = 'italic 400 28px "Inter", sans-serif';
+    ctx.fillText(subtitle, 56, 178);
+    y = 198;
+  }
+  ctx.fillStyle = '#141414';
+  ctx.fillRect(56, y, 100, 5);
+  y += 42;
+
+  ctx.fillStyle = '#2a2a2a';
+  ctx.font = '600 24px "Inter", sans-serif';
+  for (const ml of metaLines) {
+    ctx.fillText(ml, 56, y);
+    y += 34;
+  }
+  if (metaLines.length > 0) y += 12;
+
+  const cleanBody = String(bodyText || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/?em>/gi, '');
+  ctx.fillStyle = '#1e1e1e';
+  ctx.font = '400 28px "Inter", sans-serif';
+  for (const para of cleanBody.split('\n')) {
+    const words = para.trim().split(/\s+/);
+    let line = '';
+    for (const w of words) {
+      const test = line ? `${line} ${w}` : w;
+      if (ctx.measureText(test).width > W - 112 && line) {
+        ctx.fillText(line, 56, y);
+        y += 38;
+        line = w;
+      } else {
+        line = test;
+      }
+    }
+    if (line) {
+      ctx.fillText(line, 56, y);
+      y += 44;
+    }
+  }
+
+  ctx.fillStyle = '#777777';
+  ctx.font = '600 22px "Inter", sans-serif';
+  ctx.fillText('Point and pull trigger to close', 56, H - 44);
+  vrCardTex.needsUpdate = true;
+
+  // Place card 1.65m comfortably in front of the player's current headset gaze
+  const camPos = new THREE.Vector3();
+  const camDir = new THREE.Vector3();
+  camera.getWorldPosition(camPos);
+  camera.getWorldDirection(camDir);
+  camDir.y = 0;
+  if (camDir.lengthSq() < 0.001) camDir.set(0, 0, -1);
+  camDir.normalize();
+  vrInfoCard.position.copy(camPos).addScaledVector(camDir, 1.65);
+  vrInfoCard.position.y = camPos.y - 0.05;
+  vrInfoCard.lookAt(camPos.x, vrInfoCard.position.y, camPos.z);
+  vrInfoCard.visible = true;
+}
+
+function xrRaycast(ctrl, targets, maxDist = 14, sameFloorOnly = false) {
+  xrTempMatrix.identity().extractRotation(ctrl.matrixWorld);
+  xrRaycaster.ray.origin.setFromMatrixPosition(ctrl.matrixWorld);
+  xrRaycaster.ray.direction.set(0, 0, -1).applyMatrix4(xrTempMatrix);
+
+  const wallHits = xrRaycaster.intersectObjects(occluders, false);
+  const wallDist = wallHits.length > 0 ? wallHits[0].distance : Infinity;
+
+  const hits = xrRaycaster.intersectObjects(targets, false);
+  for (const h of hits) {
+    if (h.distance >= maxDist) break;
+    if (h.distance > wallDist + 0.08) return null;
+    if (sameFloorOnly && h.object.userData.floor !== undefined && h.object.userData.floor !== player.floor) {
+      continue;
+    }
+    return h;
+  }
+  return null;
+}
+
 const xrControllers = [0, 1].map((idx) => {
   const ctrl = renderer.xr.getController(idx);
-  // Crisp black-ink laser ray visible in VR
   const laserGeo = new THREE.BufferGeometry().setFromPoints([
     new THREE.Vector3(0, 0, 0),
     new THREE.Vector3(0, 0, -10)
   ]);
-  const laser = new THREE.Line(
-    laserGeo,
-    new THREE.LineBasicMaterial({ color: 0x141414 })
-  );
+  const laserMat = new THREE.LineBasicMaterial({ color: 0x141414 });
+  const laser = new THREE.Line(laserGeo, laserMat);
   laser.visible = false;
   ctrl.add(laser);
   ctrl.userData.laser = laser;
+  ctrl.userData.laserMat = laserMat;
 
   ctrl.addEventListener('selectstart', () => {
-    xrTempMatrix.identity().extractRotation(ctrl.matrixWorld);
-    xrRaycaster.ray.origin.setFromMatrixPosition(ctrl.matrixWorld);
-    xrRaycaster.ray.direction.set(0, 0, -1).applyMatrix4(xrTempMatrix);
+    // Dismiss floating 3D VR info card if currently open
+    if (vrInfoCard.visible) {
+      vrInfoCard.visible = false;
+      return;
+    }
 
-    // 1. Check bench click in VR
-    const benchHits = xrRaycaster.intersectObjects(interactables, false).filter(
-      h => h.distance < 12 && h.object.userData.type === 'bench' && h.object.userData.floor === player.floor
-    );
-    if (benchHits.length > 0) {
-      const b = benchHits[0].object.userData;
-      player.floor = b.floor;
-      player.sitting = true;
-      player.sittingBench = b;
-      player.pos.copy(b.sitPos);
-      const targetView = artworkViews[b.targetArtworkId];
-      const lookTarget = targetView ? targetView.lookAt : b.lookAt;
-      const { yaw } = lookAtAngles(b.sitPos, lookTarget);
-      player.yaw = yaw;
-      updateRoomBadge(b.roomId);
+    // 1. Check ALL interactive objects in VR (benches, paintings, wall videos, placards, doors, hatches, levers, coins!)
+    const hit = xrRaycast(ctrl, interactables, 14, true);
+    const floorHit = xrRaycast(ctrl, walkables, 22, false);
+
+    if (hit && (!floorHit || hit.distance < floorHit.distance + 0.05)) {
+      const ud = hit.object.userData;
+      if (ud.type === 'bench') {
+        player.floor = ud.floor;
+        player.sitting = true;
+        player.sittingBench = ud;
+        player.pos.copy(ud.sitPos);
+        const targetView = artworkViews[ud.targetArtworkId];
+        const lookTarget = targetView ? targetView.lookAt : ud.lookAt;
+        const { yaw } = lookAtAngles(ud.sitPos, lookTarget);
+        player.yaw = yaw;
+        updateRoomBadge(ud.roomId);
+      } else if (ud.type === 'wall-video') {
+        toggleWallVideo(ud.artworkId);
+      } else if (ud.type === 'garden-door') {
+        toggleGardenDoors();
+        playMechanismSound('hatch');
+      } else if (ud.type === 'hatch') {
+        if (openHatch(ud.leverId)) {
+          playMechanismSound('hatch');
+          showSecretToast('A concealed panel slides open…', 2600);
+        }
+      } else if (ud.type === 'coins') {
+        if (ud.group && ud.group.visible) {
+          ud.group.visible = false;
+          const cIdx = interactables.indexOf(hit.object);
+          if (cIdx >= 0) interactables.splice(cIdx, 1);
+          playMechanismSound('coin');
+          showSecretToast('Pretty useless without a shop room.', 3800);
+        }
+      } else if (ud.type === 'lever') {
+        const res = pullLever(ud.leverId);
+        if (res.changed) {
+          playMechanismSound('lever');
+          if (res.unlocked) {
+            room46Unlocked = true;
+            setTimeout(() => playMechanismSound('rumble'), 220);
+            showSecretToast('A heavy wall rumbles…', 5000);
+          } else {
+            showSecretToast(`A distant mechanism clicks inside the museum… (${res.pulledCount} / ${res.total})`, 4000);
+          }
+        }
+      } else if (ud.type === 'artwork') {
+        const art = ARTWORK_MAP[ud.artworkId];
+        if (art) {
+          const eyebrow = art.secret
+            ? 'Room 46 · Salon des Refusés'
+            : `No. ${String(art.order).padStart(2, '0')} of ${ORDERED_ARTWORKS.length} · ${art.date}`;
+          const meta = [
+            `${art.dimensions}  ·  ${art.colors} colors${art.timeSpent ? `  ·  ${art.timeSpent}` : ''}`,
+            art.medium
+          ];
+          showVRInfoCard(eyebrow, art.title, art.subtitle || '', meta, art.notes || '');
+        }
+      } else if (ud.type === 'placard') {
+        showVRInfoCard(ud.roomNumber ? `Gallery ${ud.roomNumber}` : 'Gallery Notes', ud.title, '', [], ud.body);
+      }
       return;
     }
 
     // 2. Check walkable floor or staircase teleport in VR
-    const floorHits = xrRaycaster.intersectObjects(walkables, false);
-    if (floorHits.length > 0 && floorHits[0].distance < 22 && floorHits[0].face?.normal.y > 0.7) {
-      const fh = floorHits[0];
-      const ud = fh.object.userData;
+    if (floorHit && floorHit.face?.normal.y > 0.7) {
+      const ud = floorHit.object.userData;
       standUp();
       if (ud.type === 'stair') {
         const goUp = player.floor === 0;
@@ -1164,7 +1416,7 @@ const xrControllers = [0, 1].map((idx) => {
         );
       } else {
         player.floor = ud.floor;
-        player.pos.set(fh.point.x, ud.floor * FLOOR_HEIGHT + PLAYER_EYE_HEIGHT, fh.point.z);
+        player.pos.set(floorHit.point.x, ud.floor * FLOOR_HEIGHT + PLAYER_EYE_HEIGHT, floorHit.point.z);
         resolveCollisions(player.pos, ud.floor);
       }
       updateRoomBadge();
@@ -1173,14 +1425,13 @@ const xrControllers = [0, 1].map((idx) => {
 
   // Squeeze grip steps forward in the chronological tour in VR!
   ctrl.addEventListener('squeezestart', () => {
+    vrInfoCard.visible = false;
     goToTourIndex(currentTourIndex < 0 ? 0 : currentTourIndex + 1);
   });
 
   cameraRig.add(ctrl);
   return ctrl;
 });
-
-let xrSnapCooldown = 0;
 
 renderer.xr.addEventListener('sessionstart', () => {
   xrControllers.forEach(c => { c.userData.laser.visible = true; });
@@ -1190,6 +1441,8 @@ renderer.xr.addEventListener('sessionstart', () => {
 
 renderer.xr.addEventListener('sessionend', () => {
   xrControllers.forEach(c => { c.userData.laser.visible = false; });
+  vrInfoCard.visible = false;
+  vrToastMesh.visible = false;
   cameraRig.position.set(0, 0, 0);
   cameraRig.rotation.set(0, 0, 0);
 });
@@ -1204,9 +1457,12 @@ function renderFrame() {
   const inVR = renderer.xr.isPresenting;
   updateExterior(dt);
 
-  // VR thumbstick locomotion (left stick = walk, right stick = 30° snap turn)
+  // VR smooth locomotion & laser highlight (left stick = walk, right stick = smooth continuous turn!)
   if (inVR) {
-    xrSnapCooldown = Math.max(0, xrSnapCooldown - dt);
+    for (const c of xrControllers) {
+      const iHit = xrRaycast(c, interactables, 14, true);
+      c.userData.laserMat.color.setHex(iHit ? 0xd6b478 : 0x141414);
+    }
     const session = renderer.xr.getSession();
     if (session) {
       for (const src of session.inputSources) {
@@ -1226,9 +1482,9 @@ function renderFrame() {
           player.pos.addScaledVector(headRight, axX * speed);
           resolveCollisions(player.pos, player.floor);
           updateRoomBadge();
-        } else if (src.handedness === 'right' && Math.abs(axX) > 0.65 && xrSnapCooldown <= 0) {
-          player.yaw += (axX > 0 ? -1 : 1) * (Math.PI / 6);
-          xrSnapCooldown = 0.28;
+        } else if (src.handedness === 'right' && Math.abs(axX) > 0.15) {
+          // Smooth continuous rotation (instead of snap-turning!)
+          player.yaw -= axX * 1.9 * dt;
         }
       }
     }
@@ -1248,8 +1504,8 @@ function renderFrame() {
     }
   } else if (!inVR) {
     // Desktop / touch walking movement
-    let forward = touchMove.forward;
-    let strafe = touchMove.strafe;
+    let forward = 0;
+    let strafe = 0;
     if (keys.has('w') || keys.has('arrowup')) forward += 1;
     if (keys.has('s') || keys.has('arrowdown')) forward -= 1;
     if (keys.has('d') || keys.has('arrowright')) strafe += 1;
