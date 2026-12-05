@@ -128,3 +128,10 @@ Edit `data/artworks.js`. Every field updates both the 3D wall plaque and the ful
   - **Point + Trigger** on floor/stairs to teleport, or on a bench to sit facing the painting.
   - **Left Thumbstick** to walk smoothly; **Right Thumbstick** for 30° snap-turn.
   - **Grip / Squeeze** to step to the next piece chronologically.
+
+---
+
+## License
+
+- **Code:** [MIT License](LICENSE)
+- **Artwork & Timelapses (`art/`, `movs/`):** Copyright (c) 2025–2026 Ruben Berenguel — **All Rights Reserved** ([art/LICENSE](art/LICENSE)). Explicitly excluded from the MIT License.

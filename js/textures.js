@@ -423,20 +423,12 @@ export function createArtworkPlaqueTexture(artwork) {
       ctx.font = `${isItalic ? 'italic ' : ''}400 22px "Inter", -apple-system, BlinkMacSystemFont, sans-serif`;
       const noteLines = wrapLines(ctx, clean, w - 80);
       for (const nl of noteLines) {
-        if (rendered >= 3) break;
+        if (rendered >= 3 || y > h - 34) break;
         ctx.fillText(nl, 40, y);
         y += 30;
         rendered++;
       }
     }
-  }
-
-  if (artwork.timelapse) {
-    ctx.fillStyle = '#0e0e0e';
-    ctx.font = '700 20px "Inter", -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.textAlign = 'right';
-    ctx.fillText('▶ MAKING-OF', w - 36, h - 32);
-    ctx.textAlign = 'left';
   }
 
   const tex = new THREE.CanvasTexture(canvas);

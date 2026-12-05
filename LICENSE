@@ -1,6 +1,10 @@
-MIT License
+MIT License (Source Code Only)
 
-Copyright (c) 2025 Ruben Berenguel
+This MIT License applies strictly to the source code and non-artwork files in this repository.
+All original pixel art, drawings, and making-of timelapse videos under `art/` and `movs/` are
+excluded from this license and are governed by `art/LICENSE` (All Rights Reserved).
+
+Copyright (c) 2025-2026 Ruben Berenguel
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
